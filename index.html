@@ -4,70 +4,150 @@
 <meta charset="UTF-8">
 <title>GitHub Tree Viewer</title>
 <style>
-    ul { list-style-type: none; padding-left: 1em; }
-    li { cursor: pointer; user-select: none; }
-    .nested { display: none; }
-    .active { display: block; }
+    /* 全体 */
+    body {
+        font-family: 'Fira Code', monospace;
+        background-color: #1e1e2f;
+        color: #e0e0e0;
+        padding: 2em;
+    }
+
+    h2 {
+        text-align: center;
+        color: #61dafb;
+    }
+
+    /* 入力フォーム */
+    .input-container {
+        text-align: center;
+        margin-bottom: 1em;
+    }
+    input {
+        width: 60%;
+        padding: 0.5em;
+        border-radius: 5px;
+        border: none;
+        font-size: 1em;
+        margin-right: 0.5em;
+    }
+    button {
+        padding: 0.5em 1em;
+        border-radius: 5px;
+        border: none;
+        background-color: #61dafb;
+        color: #1e1e2f;
+        font-weight: bold;
+        cursor: pointer;
+        transition: 0.2s;
+    }
+    button:hover {
+        background-color: #21a1f1;
+    }
+
+    /* ツリー表示 */
+    #treeContainer {
+        white-space: pre;
+        overflow-x: auto;
+        overflow-y: auto;
+        max-height: 70vh;
+        border: 1px solid #444;
+        border-radius: 8px;
+        padding: 1em;
+        background-color: #2e2e3e;
+        line-height: 1.4em;
+    }
+
+    /* リンク */
+    a.file-link {
+        color: #ffffff;
+        text-decoration: none;
+    }
+    a.file-link:hover {
+        text-decoration: underline;
+    }
 </style>
 </head>
 <body>
 
-<h2>GitHub Repository Tree Viewer</h2>
+<h2>GitHub Tree Viewer</h2>
 
-<label>ユーザー名: <input id="owner" value="ユーザー名"></label>
-<label>リポジトリ名: <input id="repo" value="リポジトリ名"></label>
-<label>ブランチ: <input id="branch" value="main"></label>
-<button onclick="loadRepo()">表示</button>
+<div class="input-container">
+    <input id="repoUrl" placeholder="https://github.com/user/repo/tree/main">
+    <button onclick="loadRepo()">表示</button>
+</div>
 
-<div id="tree"></div>
+<pre id="treeContainer">ここにツリーが表示されます</pre>
 
 <script>
 async function loadRepo() {
-    const owner = document.getElementById("owner").value;
-    const repo = document.getElementById("repo").value;
-    const branch = document.getElementById("branch").value || "main";
-    const url = `https://api.github.com/repos/${owner}/${repo}/git/trees/${branch}?recursive=1`;
+    const urlInput = document.getElementById("repoUrl").value.trim();
+    if (!urlInput) { alert("URLを入力してください"); return; }
 
-    const res = await fetch(url);
-    if (!res.ok) { alert("取得失敗"); return; }
-    const data = await res.json();
+    // URLからユーザー名・リポジトリ名・ブランチを抽出
+    const match = urlInput.match(/^https?:\/\/github\.com\/([^\/]+)\/([^\/]+)(?:\/tree\/([^\/]+))?/);
+    if (!match) { alert("正しいGitHubリポジトリURLを入力してください"); return; }
 
-    const tree = buildTree(data.tree);
-    const container = document.getElementById("tree");
-    container.innerHTML = "";
-    container.appendChild(renderTree(tree));
+    const owner = match[1];
+    const repo = match[2];
+    const branch = match[3] || "main";
+
+    const apiUrl = `https://api.github.com/repos/${owner}/${repo}/git/trees/${branch}?recursive=1`;
+    try {
+        const res = await fetch(apiUrl);
+        if (!res.ok) { throw new Error(`取得失敗: ${res.status}`); }
+        const data = await res.json();
+
+        const tree = buildTree(data.tree, owner, repo, branch);
+        const treeText = renderTree(tree);
+        document.getElementById("treeContainer").innerHTML = treeText;
+    } catch (err) {
+        alert("エラー: " + err.message);
+    }
 }
 
-function buildTree(files) {
+// 階層構造をオブジェクトで作る（ファイルはリンク付き）
+function buildTree(files, owner, repo, branch) {
     const root = {};
     files.forEach(f => {
         const parts = f.path.split('/');
         let curr = root;
-        parts.forEach(part => {
-            if (!curr[part]) curr[part] = {};
+        parts.forEach((part, idx) => {
+            if (!curr[part]) {
+                curr[part] = {};
+                // ファイルの場合リンクを保存
+                if (idx === parts.length - 1 && f.type === "blob") {
+                    curr[part]._link = `https://github.com/${owner}/${repo}/blob/${branch}/${f.path}`;
+                }
+            }
             curr = curr[part];
         });
     });
     return root;
 }
 
-function renderTree(obj) {
-    const ul = document.createElement("ul");
-    Object.keys(obj).forEach(key => {
-        const li = document.createElement("li");
-        li.textContent = key;
-        const children = renderTree(obj[key]);
-        if (Object.keys(obj[key]).length > 0) {
-            children.classList.add("nested");
-            li.appendChild(children);
-            li.onclick = (e) => {
-                e.stopPropagation();
-                children.classList.toggle("active");
-            };
+// treeコマンド風に文字列化（リンク付き）
+function renderTree(obj, prefix = "", isLastArray = []) {
+    let result = "";
+    const keys = Object.keys(obj).filter(k => k !== "_link");
+    keys.forEach((key, i) => {
+        const isLast = i === keys.length - 1;
+        const connectors = isLastArray.map(last => last ? "    " : "│   ").join('');
+        const connector = isLast ? "└── " : "├── ";
+
+        // ファイルならリンク、フォルダならテキスト
+        if (obj[key]._link) {
+            result += `${connectors}${connector}<a href="${obj[key]._link}" target="_blank" class="file-link">${key}</a>\n`;
+        } else {
+            result += `${connectors}${connector}${key}\n`;
         }
-        ul.appendChild(li);
+
+        // 再帰
+        const childKeys = Object.keys(obj[key]).filter(k => k !== "_link");
+        if (childKeys.length > 0) {
+            result += renderTree(obj[key], prefix + "    ", [...isLastArray, isLast]);
+        }
     });
-    return ul;
+    return result;
 }
 </script>
 
