@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>GitHub Tree Viewer</title>
+<style>
+    ul { list-style-type: none; padding-left: 1em; }
+    li { cursor: pointer; user-select: none; }
+    .nested { display: none; }
+    .active { display: block; }
+</style>
+</head>
+<body>
+
+<h2>GitHub Repository Tree Viewer</h2>
+
+<label>ユーザー名: <input id="owner" value="ユーザー名"></label>
+<label>リポジトリ名: <input id="repo" value="リポジトリ名"></label>
+<label>ブランチ: <input id="branch" value="main"></label>
+<button onclick="loadRepo()">表示</button>
+
+<div id="tree"></div>
+
+<script>
+async function loadRepo() {
+    const owner = document.getElementById("owner").value;
+    const repo = document.getElementById("repo").value;
+    const branch = document.getElementById("branch").value || "main";
+    const url = `https://api.github.com/repos/${owner}/${repo}/git/trees/${branch}?recursive=1`;
+
+    const res = await fetch(url);
+    if (!res.ok) { alert("取得失敗"); return; }
+    const data = await res.json();
+
+    const tree = buildTree(data.tree);
+    const container = document.getElementById("tree");
+    container.innerHTML = "";
+    container.appendChild(renderTree(tree));
+}
+
+function buildTree(files) {
+    const root = {};
+    files.forEach(f => {
+        const parts = f.path.split('/');
+        let curr = root;
+        parts.forEach(part => {
+            if (!curr[part]) curr[part] = {};
+            curr = curr[part];
+        });
+    });
+    return root;
+}
+
+function renderTree(obj) {
+    const ul = document.createElement("ul");
+    Object.keys(obj).forEach(key => {
+        const li = document.createElement("li");
+        li.textContent = key;
+        const children = renderTree(obj[key]);
+        if (Object.keys(obj[key]).length > 0) {
+            children.classList.add("nested");
+            li.appendChild(children);
+            li.onclick = (e) => {
+                e.stopPropagation();
+                children.classList.toggle("active");
+            };
+        }
+        ul.appendChild(li);
+    });
+    return ul;
+}
+</script>
+
+</body>
+</html>
